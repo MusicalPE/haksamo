@@ -55,7 +55,7 @@ with sync_playwright() as pw:
     p.select_option('#year', '2027'); p.wait_for_timeout(50); ok(p.input_value('[id="alloc-now.g6.pe"]') == '98', '학년도 오가기')
 
     # 2. 로그인·권한·실시간 반영
-    ctx = b.new_context(); ctx.route('**/config.js', lambda r: r.fulfill(body='window.FIREBASE_CONFIG={apiKey:"x"};', content_type='text/javascript')); ctx.add_init_script(STUB)
+    ctx = b.new_context(); ctx.route('**/config.js*', lambda r: r.fulfill(body='window.FIREBASE_CONFIG={apiKey:"x"};', content_type='text/javascript')); ctx.add_init_script(STUB)
     def come(uid, q=''):
         p = page(ctx); p.goto(URL + q); p.wait_for_selector('text=구글로 로그인'); p.evaluate(f'window.__who={{uid:"{uid}"}}'); p.click('text=구글로 로그인'); return p
     a = come('lead1'); a.fill('#m-name', '햇살초등학교'); a.fill('#m-me', '김교무'); a.select_option('#m-year', '2027'); a.click('text=학교 만들기'); a.wait_for_selector('main')

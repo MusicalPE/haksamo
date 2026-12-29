@@ -1,6 +1,6 @@
 /* 학사모 화면과 저장 — 만든 사람: 음악적체육인 */
 'use strict';
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 const E = window.Engine, $ = (s, r) => (r || document).querySelector(s), num = E.num;
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = v => JSON.parse(JSON.stringify(v));
