@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function google() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    function school(code) { return /databases/$(database)/documents/schools/$(code); }
+    function memberPath(code) { return /databases/$(database)/documents/schools/$(code)/members/$(request.auth.uid); }
+    function role(code) { return get(memberPath(code)).data.role; }
+    function isMember(code) { return google() && exists(memberPath(code)) && role(code) != 'out'; }
+    function isLead(code) { return google() && exists(memberPath(code)) && role(code) == 'lead'; }
+    function text(v, n) { return v is string && v.size() > 0 && v.size() <= n; }
+
+    match /users/{uid} {
+      allow read, write: if google() && request.auth.uid == uid;
+    }
+
+    match /schools/{code} {
+      allow get: if google();
+      allow create: if google() && code.matches('^[a-z0-9]{8}$')
+        && request.resource.data.ownerUid == request.auth.uid && text(request.resource.data.name, 40);
+      allow update: if isLead(code) && request.resource.data.ownerUid == resource.data.ownerUid && text(request.resource.data.name, 40);
+
+      match /members/{uid} {
+        allow get: if google() && (request.auth.uid == uid || isMember(code));
+        allow list: if isMember(code);
+        allow create: if google() && request.auth.uid == uid && exists(school(code)) && text(request.resource.data.name, 20)
+          && (request.resource.data.role in ['homeroom', 'subject', 'support']
+            || (request.resource.data.role == 'lead' && get(school(code)).data.ownerUid == uid));
+        allow update: if (isLead(code) && request.resource.data.role in ['lead', 'homeroom', 'subject', 'support', 'out'])
+          || (isMember(code) && request.auth.uid == uid && request.resource.data.role == resource.data.role && text(request.resource.data.name, 20));
+      }
+
+      match /years/{year}/parts/{part} {
+        allow read: if isMember(code);
+        allow create, update: if isLead(code) && year.matches('^20[0-9]{2}$') && part in ['setup', 'calendar', 'weekly', 'alloc', 'events'];
+      }
+    }
+  }
+}
