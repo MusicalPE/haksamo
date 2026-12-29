@@ -125,6 +125,9 @@ small{font-size:13px;color:var(--sub);font-weight:400}
 .list{border-top:2px solid var(--petal)}
 .list>div{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}
 .list .grow{flex:1 1 12em;min-width:0}
+.find{display:grid;gap:6px}.hits{max-height:264px;overflow-y:auto}
+.hits button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink);background:#fff;font-weight:400}
+.hits button:hover{background:var(--sunwash)}
 .empty{color:var(--sub);padding:14px 0}
 .bands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,530px),1fr));gap:40px;margin-bottom:28px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:40px 48px}
@@ -159,8 +162,8 @@ footer{border-top:1px solid var(--line);padding:16px 0 32px;color:var(--sub);fon
 <div id="app"><p class="wrap" style="padding-top:40px">학사모를 여는 중입니다.</p></div>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status"></div>
-<script src="config.js?v=0.1.2"></script>
-<script src="engine.js?v=0.1.2"></script>
-<script src="app.js?v=0.1.2"></script>
+<script src="config.js?v=0.2.0"></script>
+<script src="engine.js?v=0.2.0"></script>
+<script src="app.js?v=0.2.0"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* 학사모 화면과 저장 — 만든 사람: 음악적체육인 */
 'use strict';
-const VERSION = '0.1.2';
+const VERSION = '0.2.0';
 const E = window.Engine, $ = (s, r) => (r || document).querySelector(s), num = E.num;
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -39,7 +39,7 @@ const cloud = {
     for (const [k, x] of Object.entries(ch)) v[k] = x === undefined ? del : x;
     await this.part(part).update(v);
   },
-  async rename(name) { await this.ref().update({ name }); },
+  async rename(name, pick) { const del = firebase.firestore.FieldValue.delete(); await this.ref().update({ name, neis: pick ? pick.code : del, addr: pick ? pick.addr : del }); },
   async writeYear(d) { const b = firebase.firestore().batch(); for (const p of PARTS) b.set(this.part(p, d.year), clone(d[p])); await b.commit(); },
   async addYear(d) { await this.writeYear(d); await this.ref().update({ ['years.' + d.year]: true }); this.openYear(d.year); },
   openYear(y) {
@@ -99,7 +99,7 @@ const SCREENS = {
   offline: () => door('<h2>연결하지 못했습니다</h2><p>인터넷 연결을 확인한 뒤 새로 고침해 주세요.</p>'),
   login: () => door(`<h2>선생님 구글 계정으로 들어오세요</h2><p class="sub">교무·연구 담당 선생님이 한 해를 짜면 모든 선생님 화면에 바로 보입니다.</p><div class="row"><button class="pri" data-act="login">구글로 로그인</button><a href="?demo">지어낸 학교로 둘러보기</a></div>`),
   code: () => door(`<form data-form="join"><h2>우리 학교로 들어가기</h2><label class="f"><span>학교 코드 (여덟 글자)</span><input id="j-code" name="code" value="${esc(ui.code || '')}" maxlength="8" autocomplete="off" autocapitalize="none" required></label><div><button class="pri">들어가기</button></div></form>
-    <form data-form="make"><h3>우리 학교가 처음이라면</h3><p class="sub">만든 사람이 교무·연구 담당이 됩니다. 코드는 자동으로 생깁니다.</p><label class="f"><span>학교 이름</span><input id="m-name" name="name" maxlength="40" required></label><label class="f"><span>내 이름</span><input id="m-me" name="me" maxlength="20" required></label><label class="f"><span>학년도</span><select id="m-year" name="year">${yearChoices().map(y => opt(y, y + '학년도', yearChoices()[1])).join('')}</select></label><div><button>학교 만들기</button></div></form><div><button class="txt" data-act="logout">다른 계정으로 로그인</button></div>`),
+    <form data-form="make"><h3>우리 학교가 처음이라면</h3><p class="sub">만든 사람이 교무·연구 담당이 됩니다. 코드는 자동으로 생깁니다.</p>${finder('m-name', '')}<label class="f"><span>내 이름</span><input id="m-me" name="me" maxlength="20" required></label><label class="f"><span>학년도</span><select id="m-year" name="year">${yearChoices().map(y => opt(y, y + '학년도', yearChoices()[1])).join('')}</select></label><div><button>학교 만들기</button></div></form><div><button class="txt" data-act="logout">다른 계정으로 로그인</button></div>`),
   profile: () => door(`<form data-form="profile"><h2>${esc(school.name)}</h2><label class="f"><span>이름</span><input id="p-name" name="name" maxlength="20" required></label><label class="f"><span>맡은 일</span><select id="p-role" name="role">${['homeroom', 'subject', 'support'].map(r => opt(r, ROLES[r])).join('')}</select></label><p class="sub">교무·연구 담당이라면 들어온 뒤 지금 담당 선생님이 권한을 바꿔 줍니다.</p><div class="row"><button class="pri">들어가기</button><button type="button" class="txt" data-act="leave">다른 학교 코드 넣기</button></div></form>`),
   main() {
     const C = E.compute(Y), list = E.check(Y, C), n = {};
@@ -143,7 +143,7 @@ const VIEWS = {
     const sel = (path, cur, opts) => `<select id="setup-${path}" data-sel="setup|${path}"${dis()}>${opts}</select>`;
     const all = E.classes(s).length;
     return `<section>${head('학교 설정', '여기에 넣은 학급에 맞춰 다른 화면의 학년 칸이 생깁니다.')}
-      <div class="row" style="margin-bottom:20px"><label class="f"><span>학교 이름</span><input id="sname" data-school value="${esc(school.name)}" maxlength="40" style="width:240px"${dis()}></label></div>
+      <div class="row" style="margin-bottom:20px"><label class="f"><span>학교 이름</span><input id="sname" data-school value="${esc(school.name)}" maxlength="40" style="width:240px"${dis()}></label>${lead() && self === top ? '<button class="noprint" style="align-self:end" data-act="findSchool">학교 찾아서 바꾸기</button>' : ''}</div>${school.addr ? `<p class="sub" style="margin:-10px 0 20px">${esc(school.addr)}</p>` : ''}
       <h3>학년별 학급 수</h3><p class="sub">한 학년으로만 된 학급 수입니다. 두 학년이 한 반이면 아래 복식학급에 넣고, 그 학년은 비워 두세요. 지금 모두 ${all}학급입니다.</p>
       <div class="row" style="margin-top:10px">${[1, 2, 3, 4, 5, 6].map(i => `<label class="f"><span>${i}학년</span>${cell('setup', 'counts.' + i, cnt[i], { max: 30, label: i + '학년 학급 수' })}</label>`).join('')}</div></section>
       <div class="two">${block('mixed', '복식학급', '요일별 시수는 한 줄로, 시간배당은 학년마다 따로 짭니다.', '복식학급 더하기', (id, o) => `${sel(`mixed.${id}.a`, o.a, opt('', '학년', o.a) + [1, 2, 3, 4, 5, 6].map(i => opt(i, i + '학년', o.a)).join(''))}${sel(`mixed.${id}.b`, o.b, opt('', '학년', o.b) + [1, 2, 3, 4, 5, 6].map(i => opt(i, i + '학년', o.b)).join(''))}${cell('setup', `mixed.${id}.n`, o.n, { max: 9, label: '학급 수' })}학급`)}
@@ -246,6 +246,8 @@ const ACT = {
   addRow(k) { const id = newId(); change('setup', { [`${k}.${id}`]: clone(NEWROW[k]) }); },
   delRow(a) { const [k, id] = a.split('|'); change('setup', { [`${k}.${id}`]: undefined }); toast('지웠습니다. 되돌리기로 살릴 수 있습니다.'); },
   day: dayDlg,
+  findSchool() { ui.pick = null; openDlg(`<form data-form="school"><h3>학교 찾아서 바꾸기</h3>${finder('s-name', '')}<div class="row"><button class="pri">이 이름으로 바꾸기</button><button type="button" data-act="closeDlg">닫기</button></div></form>`); },
+  pickSchool(i) { ui.pick = ui.hits[+i]; const b = ui.findBox, t = $('input', b); t.value = ui.pick.name; $('.hits', b).innerHTML = `<p class="good">골랐습니다. ${esc(ui.pick.addr)}</p>`; t.focus(); },
   newOff(d) { offForm('', { from: d || '', name: '' }); },
   editOff(id) { offForm(id, Y.calendar.offs[id]); },
   delOff(id) { change('calendar', { ['offs.' + id]: undefined }); dlg.close(); toast('지웠습니다. 되돌리기로 살릴 수 있습니다.'); },
@@ -283,7 +285,7 @@ document.addEventListener('change', e => {
   else if (d.sel) { const [p, path] = cut(d.sel); change(p, { [path]: /\.[ab]$/.test(path) && t.value ? +t.value : t.value }); }
   else if (d.date) { if (t.validity.badInput) return; change('calendar', { ['dates.' + d.date]: t.value || undefined }); }
   else if ('year' in d) store.openYear(+t.value);
-  else if ('school' in d) { const n = t.value.trim(), was = school.name; if (!n) { t.value = was; return; } school.name = n; store.rename(n).catch(x => { school.name = was; fail(x); later(); }); later(); }
+  else if ('school' in d) { const n = t.value.trim(), was = school.name; if (!n) { t.value = was; return; } renameSchool(n); }
   else if (d.member) setRole(d.member, t.value);
   else if ('kind' in d) dlg.querySelectorAll('[data-for]').forEach(x => { x.hidden = x.dataset.for !== t.value; });
 });
@@ -291,6 +293,44 @@ function setRole(id, r) {
   const leads = Object.values(members).filter(m => m.role === 'lead').length;
   if (members[id].role === 'lead' && r !== 'lead' && leads < 2) { toast('교무·연구 담당이 한 명은 있어야 합니다. 다른 선생님을 먼저 담당으로 바꿔 주세요.'); return render(); }
   cloud.ref().collection('members').doc(id).update({ role: r }).then(() => toast('권한을 바꿨습니다.')).catch(e => { fail(e); render(); });
+}
+
+/* ---------- 학교 찾기 ---------- */
+// 적는 동안 나이스 학교 정보에서 초등학교를 찾아 보여 줍니다. 찾지 못해도 적은 이름 그대로 쓸 수 있습니다.
+const finder = (id, value) => `<div class="find"><label class="f"><span>학교 이름</span><input id="${id}" name="name" data-find value="${esc(value)}" maxlength="40" autocomplete="off" placeholder="두 글자 넘게 적으면 찾아 드립니다" required></label><div class="hits" role="status"></div></div>`;
+const pickOf = name => (ui.pick && ui.pick.name === name ? ui.pick : null);
+const asked = new Map();
+async function searchSchools(text) {
+  // 말마다 따로 물어 합친 뒤, 이름과 주소에 모든 말이 들어간 곳만 남깁니다 ("전주시 서곡" 처럼 지역을 함께 적어도 됨)
+  const words = text.trim().split(/\s+/).filter(Boolean), found = new Map();
+  await Promise.all(words.filter(w => w.length > 1).slice(0, 3).map(async q => {
+    if (!asked.has(q)) {
+      const r = await fetch(window.SCHOOL_SEARCH_URL + '?q=' + encodeURIComponent(q), { redirect: 'follow' }), j = await r.json();
+      if (!j.ok) throw new Error(j.error); asked.set(q, j.list.filter(x => x.kind === '초등학교'));
+    }
+    for (const x of asked.get(q)) found.set(x.code, x);
+  }));
+  return [...found.values()].filter(x => words.every(w => (x.name + ' ' + x.addr).includes(w))).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+}
+let findTimer = 0, findNo = 0;
+document.addEventListener('input', e => {
+  const t = e.target; if (!('find' in t.dataset)) return;
+  const box = t.closest('.find'), out = $('.hits', box), no = ++findNo, text = t.value.trim();
+  clearTimeout(findTimer); ui.pick = null; out.innerHTML = '';
+  if (!window.SCHOOL_SEARCH_URL || Math.max(...text.split(/\s+/).map(w => w.length)) < 2) return;
+  findTimer = setTimeout(async () => {
+    out.innerHTML = '<p class="sub">찾는 중입니다.</p>'; let html;
+    try {
+      const l = await searchSchools(text); if (no !== findNo) return;
+      ui.hits = l.slice(0, 20); ui.findBox = box;
+      html = l.length ? ui.hits.map((x, i) => `<button type="button" data-act="pickSchool" data-arg="${i}"><b>${esc(x.name)}</b> <small>${esc(x.addr.split(/\s+/).slice(0, 3).join(' '))}</small></button>`).join('') + (l.length > 20 ? `<p class="sub">${l.length}곳 가운데 20곳입니다. 지역이나 이름을 더 적어 주세요.</p>` : '') : '<p class="sub">찾은 초등학교가 없습니다. 적은 이름 그대로 써도 됩니다.</p>';
+    } catch (x) { console.error(x); if (no !== findNo) return; html = '<p class="sub">학교 찾기가 되지 않습니다. 적은 이름 그대로 써도 됩니다.</p>'; }
+    out.innerHTML = html;
+  }, 400);
+});
+function renameSchool(name, pick) {
+  const was = Object.assign({}, school); school.name = name; delete school.neis; delete school.addr; if (pick) { school.neis = pick.code; school.addr = pick.addr; }
+  store.rename(name, pick).catch(x => { Object.assign(school, was); fail(x); later(); }); later();
 }
 
 /* ---------- 양식 ---------- */
@@ -303,12 +343,13 @@ const FORM = {
     change('events', { [id || newId()]: o }); dlg.close();
   },
   hol(f, v, id) { change('calendar', { ['hol.' + id]: v.name.trim() || '임시공휴일' }); dlg.close(); },
+  school(f, v) { const n = v.name.trim(); if (!n) return; renameSchool(n, pickOf(n)); dlg.close(); toast('학교 이름을 바꿨습니다.'); },
   join(f, v) { enter(v.code.trim().toLowerCase()); },
   async make(f, v) {
     const name = v.name.trim(), mine = v.me.trim(); if (!name || !mine) return;
     const abc = 'abcdefghjkmnpqrstuvwxyz23456789', c = Array.from(crypto.getRandomValues(new Uint32Array(8)), n => abc[n % abc.length]).join('');
     try {
-      code = c; await cloud.ref().set({ name, ownerUid: uid, years: { [v.year]: true }, createdAt: Date.now() });
+      code = c; const pick = pickOf(name); await cloud.ref().set(Object.assign({ name, ownerUid: uid, years: { [v.year]: true }, createdAt: Date.now() }, pick ? { neis: pick.code, addr: pick.addr } : {}));
       await cloud.ref().collection('members').doc(uid).set({ name: mine, role: 'lead' });
       await cloud.writeYear(E.blankYear(+v.year)); ui.tab = 'setup'; saveMine({ year: +v.year }); ui.year = +v.year; await enter(c);
     } catch (e) { fail(e); }

@@ -8,3 +8,6 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "777569501067",
   appId: "1:777569501067:web:574e4876dce29d9d25f98e"
 };
+
+/* 학교 찾기 (나이스 학교기본정보를 대신 물어봐 주는 웹앱). 학교 이름과 주소처럼 공개된 정보만 다룹니다. */
+window.SCHOOL_SEARCH_URL = "https://script.google.com/macros/s/AKfycbyiKhTxLUlJqyXQ9r1sgYII-9vrUCIt1AMYiZvT-E7nsDaUkomuLxh8P03pabcnqRdS9g/exec";

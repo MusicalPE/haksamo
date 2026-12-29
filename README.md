@@ -30,7 +30,7 @@
 
 ## 파일
 
-- `config.js` 파이어베이스 설정 (비어 있으면 둘러보기로 열림)
+- `config.js` 파이어베이스 설정 (비어 있으면 둘러보기로 열림), 학교 찾기 주소
 - `engine.js` 계산, `app.js` 화면과 저장, `index.html` 틀과 모양
 - `firebase-rules.txt` Firestore 보안 규칙
 

@@ -55,11 +55,27 @@ with sync_playwright() as pw:
     p.select_option('#year', '2027'); p.wait_for_timeout(50); ok(p.input_value('[id="alloc-now.g6.pe"]') == '98', '학년도 오가기')
 
     # 2. 로그인·권한·실시간 반영
-    ctx = b.new_context(); ctx.route('**/config.js*', lambda r: r.fulfill(body='window.FIREBASE_CONFIG={apiKey:"x"};', content_type='text/javascript')); ctx.add_init_script(STUB)
+    ctx = b.new_context(); ctx.route('**/config.js*', lambda r: r.fulfill(body='window.FIREBASE_CONFIG={apiKey:"x"};window.SCHOOL_SEARCH_URL="https://school.test/school-search";', content_type='text/javascript')); ctx.add_init_script(STUB)
+    asks = []
+    def neis(r):
+        from urllib.parse import urlparse, parse_qs
+        import json
+        q = parse_qs(urlparse(r.request.url).query)['q'][0]; asks.append(q)
+        S = [('1', '햇살초등학교', '초등학교', '가나도 푸른시 햇살로 1'), ('2', '햇살초등학교', '초등학교', '다라도 바다시 물결로 2'), ('3', '햇살중학교', '중학교', '가나도 푸른시 햇살로 3')]
+        if q == '고장': return r.fulfill(status=500, body='x')
+        r.fulfill(content_type='application/json', headers={'access-control-allow-origin': '*'}, body=json.dumps({'ok': True, 'list': [dict(code=c, name=m, kind=k, sido='', addr=d) for c, m, k, d in S if q in m]}))
+    ctx.route('**/school-search*', neis)
     def come(uid, q=''):
         p = page(ctx); p.goto(URL + q); p.wait_for_selector('text=구글로 로그인'); p.evaluate(f'window.__who={{uid:"{uid}"}}'); p.click('text=구글로 로그인'); return p
-    a = come('lead1'); a.fill('#m-name', '햇살초등학교'); a.fill('#m-me', '김교무'); a.select_option('#m-year', '2027'); a.click('text=학교 만들기'); a.wait_for_selector('main')
-    ok(a.inner_text('h2') == '학교 설정' and '김교무' in a.inner_text('header'), '학교 만들기')
+    a = come('lead1'); a.fill('#m-name', '햇'); a.wait_for_timeout(600); ok(not asks, '한 글자는 찾지 않음')
+    a.fill('#m-name', '고장'); a.wait_for_selector('.hits:has-text("그대로 써도")'); ok(True, '찾기가 안 되어도 이름을 적을 수 있음')
+    a.fill('#m-name', '없는학교'); a.wait_for_selector('.hits:has-text("찾은 초등학교가 없습니다")')
+    a.fill('#m-name', '햇살초'); a.wait_for_selector('.hits button'); ok(a.locator('.hits button').count() == 2, '초등학교만, 같은 이름은 주소로 구별')
+    a.fill('#m-name', '바다시 햇살'); a.wait_for_timeout(600); ok(a.locator('.hits button').count() == 1, '지역을 함께 적어 좁히기')
+    a.click('.hits button'); ok(a.input_value('#m-name') == '햇살초등학교' and '물결로 2' in a.inner_text('.hits'), '고르면 정식 이름과 주소'); a.fill('#m-me', '김교무'); a.select_option('#m-year', '2027'); a.click('text=학교 만들기'); a.wait_for_selector('main')
+    ok(a.inner_text('h2') == '학교 설정' and '김교무' in a.inner_text('header'), '학교 만들기'); ok('다라도 바다시 물결로 2' in a.inner_text('main') and a.evaluate('school.neis') == '2', '고른 학교 번호와 주소 저장')
+    a.click('text=학교 찾아서 바꾸기'); a.fill('#s-name', '푸른시 햇살'); a.click('dialog .hits button'); a.click('dialog button.pri'); a.wait_for_timeout(100); ok('햇살로 1' in a.inner_text('main') and a.evaluate('school.neis') == '1', '설정에서 학교 바꾸기')
+    fill(a, 'sname', '햇살초'); a.wait_for_timeout(80); ok(a.evaluate("JSON.parse(localStorage.__fb)['schools/'+code].neis===undefined"), '손으로 고치면 학교 번호를 지움'); fill(a, 'sname', '햇살초등학교')
     fill(a, 'setup-counts.6', 1); a.click('text=복식학급 더하기'); a.wait_for_timeout(80); a.select_option('[id$=".a"]', '3'); a.wait_for_timeout(60); a.select_option('[id$=".b"]', '4'); a.wait_for_timeout(60)
     tab(a, '시간배당'); a.click('text=빈 학년을 기준'); a.wait_for_timeout(80); ok(a.locator('th:has-text("(복식)")').count() == 2, '복식학급 두 학년')
     code = a.evaluate('code')
