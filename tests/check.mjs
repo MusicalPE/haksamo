@@ -5,7 +5,7 @@ for (const f of ['engine.js', 'app.js', 'config.js']) try { execFileSync(process
 const app = rd('app.js'), html = rd('index.html'), has = (block, k) => new RegExp(`^  (async )?${k}(\\(|:)`, 'm').test(block);
 const part = (a, b) => app.slice(app.indexOf(a), app.indexOf(b, app.indexOf(a)));
 const act = part('const ACT = {', '\n};'), form = part('const FORM = {', '\n};');
-const acts = new Set([...app.matchAll(/data-act="([a-zA-Z]+)"/g)].map(m => m[1]).concat([...app.matchAll(/btns\('([a-zA-Z]+)'/g)].map(m => m[1])));
+const acts = new Set([...app.matchAll(/data-act="([a-zA-Z]+)"/g)].map(m => m[1]).concat([...app.matchAll(/(?:btns|chips)\('([a-zA-Z]+)'/g)].map(m => m[1])));
 for (const a of acts) if (!has(act, a)) ng('단추가 부르는 기능 없음: ' + a);
 for (const m of app.matchAll(/data-form="([a-z]+)"/g)) if (!has(form, m[1])) ng('양식 처리 없음: ' + m[1]);
 const v = app.match(/VERSION = '([\d.]+)'/)[1]; for (const m of html.matchAll(/\?v=([\d.]+)/g)) if (m[1] !== v) ng('판 번호 다름: ' + m[1]);

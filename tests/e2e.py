@@ -98,4 +98,13 @@ with sync_playwright() as pw:
     m = page(b.new_context(viewport={'width': 360, 'height': 740}))
     for k in ['home', 'setup', 'calendar', 'weekly', 'alloc', 'events']:
         m.goto(URL + '?demo&x=' + k + '#' + k); m.wait_for_selector('main'); ok(m.evaluate('document.documentElement.scrollWidth') <= 360, '휴대폰 너비 ' + k)
+    # 4. 휴대폰 화면: 아래 탭 막대, 한 달·한 학년씩, 표가 잘리지 않는지
+    go = lambda t: m.click(f'.tabbar button:has-text("{t}")')
+    ok(not m.is_visible('nav') and m.is_visible('.tabbar'), '아래 탭 막대')
+    go('학사일정'); ok(m.locator('.month:visible').count() == 1, '한 달씩 보기'); m.click('.chips button:has-text("5월")'); ok('어린이날' in m.inner_text('.month:visible') and '재량휴업일' in m.inner_text('.month:visible'), '달을 고르면 그달 일정 목록')
+    m.click('.month:visible button:text-is("12")'); m.click('dialog button:has-text("쉬는 날 넣기")'); m.fill('dialog [name=name]', '쉼'); m.click('dialog button.pri'); m.wait_for_timeout(60); ok('쉼' in m.inner_text('.month:visible') and '190일' in m.inner_text('main'), '휴대폰에서 쉬는 날 넣기'); m.click('header .undo'); m.wait_for_timeout(60); ok('쉼' not in m.inner_text('.month:visible'), '휴대폰에서 되돌리기')
+    go('시수'); ok(m.evaluate("[...document.querySelectorAll('.wk')].every(x=>x.scrollWidth<=x.clientWidth+1)"), '요일별 시수 표가 한 화면에'); m.click('.chips button:has-text("시간배당")'); m.click('.chips button:has-text("6학년")')
+    ok(m.is_visible('[id="alloc-now.g6.kor"]') and not m.is_visible('[id="alloc-now.g5.kor"]') and not m.is_visible('[id="alloc-now.g1.kor"]'), '한 학년씩 보기'); ok(m.evaluate("[...document.querySelectorAll('.al .scroll')].every(x=>x.scrollWidth<=x.clientWidth+1)"), '시간배당 표가 한 화면에')
+    fill(m, 'alloc-now.g6.pe', 102); go('점검'); ok('기준에 모두 맞습니다' in m.inner_text('h2'), '휴대폰에서 고치고 점검'); go('시수'); ok(m.is_visible('[id="alloc-now.g6.pe"]'), '보던 시수 화면으로 돌아옴')
+    go('설정'); ok('내 계정' in m.inner_text('main'), '설정에 내 계정')
     ok(not errs, '화면 오류 ' + '; '.join(errs)); print(f'전체 시험 {n}개 통과')

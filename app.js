@@ -1,6 +1,6 @@
 /* 학사모 화면과 저장 — 만든 사람: 음악적체육인 */
 'use strict';
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const E = window.Engine, $ = (s, r) => (r || document).querySelector(s), num = E.num;
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -9,11 +9,16 @@ const CFG = window.FIREBASE_CONFIG || {}, DEMO = !CFG.apiKey || /[?&]demo(=|&|$)
 const PARTS = ['setup', 'calendar', 'weekly', 'alloc', 'events'];
 const ROLES = { lead: '교무·연구 담당', homeroom: '담임', subject: '전담', support: '비교과', out: '내보냄' };
 const TABS = [['home', '종합 점검'], ['setup', '학교 설정'], ['calendar', '학사일정'], ['weekly', '요일별 시수'], ['alloc', '시간배당'], ['events', '학교 행사']];
+// 휴대폰 아래 탭 막대. 시수는 요일별 시수와 시간배당을 함께 맡습니다.
+const BAR = [['calendar', '학사일정'], ['events', '행사'], ['home', '점검'], ['hours', '시수'], ['setup', '설정']];
+const ICON = {"calendar": "<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M9 3v4M15 3v4\"/>", "events": "<path d=\"M6 21V4M6 5h12l-2.500 4L18 13H6\"/>", "home": "<path d=\"M4 11l8-7 8 7v8.500a1.500 1.500 0 0 1-1.500 1.500H15v-6H9v6H5.500A1.500 1.500 0 0 1 4 19.500z\"/>", "hours": "<circle cx=\"12\" cy=\"12\" r=\"8.500\"/><path d=\"M12 7v5l3.500 2\"/>", "setup": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100\"/>"};
+const HOURS = ['weekly', 'alloc'];
 const TABNAME = Object.fromEntries(TABS);
 const ui = { tab: 'home', screen: 'loading' };
 let code = '', school = null, me = null, uid = '', members = {}, Y = null, undo = [], store = null;
 const lead = () => !!me && me.role === 'lead';
 
+const todayS = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(v => String(v).padStart(2, '0')).join('-'); };
 function toast(t) { const e = $('#toast'); e.textContent = t; clearTimeout(toast.t); toast.t = setTimeout(() => { e.textContent = ''; }, 3200); }
 function getAt(o, path) { return path.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o); }
 function putAt(o, path, v) { const ks = path.split('.'), last = ks.pop(); let a = o; for (const k of ks) a = a[k] && typeof a[k] === 'object' ? a[k] : (a[k] = {}); if (v === undefined) delete a[last]; else a[last] = v; }
@@ -80,9 +85,10 @@ function later() { waiting = true; setTimeout(() => { if (waiting && !down) rend
 function render() {
   waiting = false;
   const a = document.activeElement, id = a && a.id, typed = a && a.matches && a.matches('#app input:not([type=checkbox])') && a.value !== a.defaultValue ? a.value : null;
-  const sc = [...document.querySelectorAll('.scroll')].map(x => x.scrollLeft), nav = $('nav .wrap'), nl = nav ? nav.scrollLeft : 0;
+  const cl = [...document.querySelectorAll('.chips')].map(x => x.scrollLeft), sc = [...document.querySelectorAll('.scroll')].map(x => x.scrollLeft), nav = $('nav .wrap'), nl = nav ? nav.scrollLeft : 0;
   $('#app').innerHTML = (SCREENS[ui.screen] || SCREENS.loading)();
   document.querySelectorAll('.scroll').forEach((x, i) => { x.scrollLeft = sc[i] || 0; });
+  document.querySelectorAll('.chips').forEach((x, i) => { const on = $('.on', x); x.scrollLeft = cl[i] || 0; if (on && (on.offsetLeft < x.scrollLeft || on.offsetLeft + on.offsetWidth > x.scrollLeft + x.clientWidth)) x.scrollLeft = on.offsetLeft - x.clientWidth / 2 + on.offsetWidth / 2; });
   if ($('nav .wrap')) $('nav .wrap').scrollLeft = nl;
   if (id) { const n = document.getElementById(id); if (n && n.closest('#app')) { if (typed != null) n.value = typed; n.focus({ preventScroll: true }); } }
 }
@@ -104,14 +110,22 @@ const SCREENS = {
   main() {
     const C = E.compute(Y), list = E.check(Y, C), n = {};
     for (const x of list) if (x.level === 'bad') n[x.tab] = (n[x.tab] || 0) + 1;
-    return `<header><div class="wrap"><div class="logo"><img src="icons/mark.png" alt="">학사모</div><span>${esc(school.name)}</span>
+    return `<header><div class="wrap"><div class="logo"><img src="icons/mark.png" alt="">학사모</div><span class="sch">${esc(school.name)}</span>
       <select id="year" data-year aria-label="학년도">${Object.keys(school.years || {}).sort().map(y => opt(y, y + '학년도', Y.year)).join('')}</select>
-      <div class="who">${lead() ? `<button data-act="undo"${undo.length ? '' : ' disabled'}>되돌리기</button>` : ''}${self === top ? '<button data-act="print">인쇄</button>' : ''}<span>${esc(me.name)} (${ROLES[me.role]})</span>${DEMO ? '' : '<button data-act="logout">로그아웃</button>'}</div></div></header>
+      <div class="who">${lead() ? `<button class="undo" data-act="undo"${undo.length ? '' : ' disabled'}>되돌리기</button>` : ''}${self === top ? '<button data-act="print">인쇄</button>' : ''}<span>${esc(me.name)} (${ROLES[me.role]})</span>${DEMO ? '' : '<button data-act="logout">로그아웃</button>'}</div></div></header>
       <nav><div class="wrap">${TABS.map(([k, t]) => `<button data-act="tab" data-arg="${k}" class="${ui.tab === k ? 'on' : ''}"${ui.tab === k ? ' aria-current="page"' : ''}>${t}${n[k] ? `<b title="고칠 곳">${n[k]}</b>` : ''}</button>`).join('')}</div></nav>
       ${DEMO ? '<div class="bar"><div class="wrap"><span>둘러보기입니다. 지어낸 학교 자료이고, 고친 것은 이 기기에만 남습니다.</span><button class="txt" data-act="resetDemo">처음 자료로 되돌리기</button></div></div>' : lead() ? '' : '<div class="bar"><div class="wrap">보기 전용입니다. 교무·연구 담당 선생님이 고치면 바로 바뀝니다.</div></div>'}
-      <main class="wrap">${VIEWS[ui.tab](C, list)}</main><footer><div class="wrap">학사모 ${VERSION} · 만든 사람 음악적체육인</div></footer>`;
+      <main class="wrap">${VIEWS[ui.tab](C, list)}</main>${tabbar(n)}<footer class="pc"><div class="wrap">학사모 ${VERSION} · 만든 사람 음악적체육인</div></footer>`;
   }
 };
+const tabbar = n => `<div class="tabbar" role="navigation" aria-label="메뉴">${BAR.map(([k, t]) => {
+  const on = k === ui.tab || (k === 'hours' && HOURS.includes(ui.tab)), go = k !== 'hours' ? k : HOURS.includes(ui.hours) ? ui.hours : 'weekly', c = k === 'hours' ? (n.weekly || 0) + (n.alloc || 0) : k === 'home' ? 0 : n[k] || 0;
+  return `<button data-act="tab" data-arg="${go}" class="${k === 'home' ? 'main' : ''}${on ? ' on' : ''}"${on ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${t}${c ? `<b title="고칠 곳">${c}</b>` : ''}</button>`;
+}).join('')}</div>`;
+const chips = (act, list, cur, label) => `<div class="chips m noprint" role="group" aria-label="${label}">${list.map(([k, t]) => `<button data-act="${act}" data-arg="${k}" class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}">${esc(t)}</button>`).join('')}</div>`;
+const hourChips = () => chips('tab', HOURS.map(k => [k, TABNAME[k]]), ui.tab, '시수 화면');
+// 휴대폰에서 고른 것만 보이게 (컴퓨터에서는 모두 보임)
+const onlyMobile = css => `<style>@media screen and (max-width:700px){${css}{display:none!important}}</style>`;
 const yearChoices = () => { const d = new Date(), y = d.getFullYear() - (d.getMonth() < 2 ? 1 : 0); return [y, y + 1, y + 2]; };
 const head = (t, s, right) => `<div class="top"><div><h2>${t}</h2>${s ? `<p class="sub">${s}</p>` : ''}</div>${right && lead() ? `<div class="row noprint">${right}</div>` : ''}</div>`;
 const noGrades = () => `<p class="empty">학교 설정에서 학년별 학급 수를 먼저 넣어 주세요.</p><button data-act="tab" data-arg="setup">학교 설정으로 가기</button>`;
@@ -126,13 +140,13 @@ const VIEWS = {
       for (let i = 1; i <= 31; i++) { const d = m + '-' + String(i).padStart(2, '0'), x = C.days[d]; if (!x) { h += '<i class="none"></i>'; continue; } if (x.kind === 'school') n++; const e = x.kind === 'school' && ev.has(d); h += `<i class="${x.kind}${x.sem === 2 && x.kind === 'school' ? ' t2' : ''}${e ? ' ev' : ''}" title="${esc(E.md(d) + '(' + E.WD[x.w] + ') ' + [x.hol, ...x.offs.map(o => o.name)].filter(Boolean).join(', '))}"></i>`; }
       return `<b>${+m.slice(5)}월</b>${h}<span class="n">${n}일</span>`;
     }).join('');
-    const rows = C.cols.map(c => { const r = C.res[c.key], low = r.capAll < r.yearMin; return `<tr><td>${c.label}</td><td>${r.days[1]}</td><td>${r.days[2]}</td><td class="${r.daysAll < E.MIN_DAYS ? 'bad' : ''}">${r.daysAll}</td><td>${r.cap[1]}</td><td>${r.cap[2]}</td><td class="${low ? 'bad' : ''}">${r.capAll}</td><td>${r.yearMin}</td><td>${r.total}</td><td class="${r.left < 0 ? 'bad' : ''}">${r.left > 0 ? '+' : ''}${r.left}</td></tr>`; }).join('');
+    const rows = C.cols.map(c => { const r = C.res[c.key], low = r.capAll < r.yearMin; return `<tr><td>${c.label}</td><td class="pc">${r.days[1]}</td><td class="pc">${r.days[2]}</td><td class="${r.daysAll < E.MIN_DAYS ? 'bad' : ''}">${r.daysAll}</td><td class="pc">${r.cap[1]}</td><td class="pc">${r.cap[2]}</td><td class="${low ? 'bad' : ''}">${r.capAll}</td><td>${r.yearMin}</td><td>${r.total}</td><td class="${r.left < 0 ? 'bad' : ''}">${r.left > 0 ? '+' : ''}${r.left}</td></tr>`; }).join('');
     const nm = { bad: '고치기', warn: '확인', note: '참고' };
     return `<section>${head(bad ? `고칠 곳이 ${bad}가지 있습니다` : warn ? `기준은 모두 맞고, 확인할 곳이 ${warn}가지 있습니다` : '기준에 모두 맞습니다', `${Y.year}학년도 한 해입니다. 칸 하나가 하루입니다.`)}
       <div class="year" role="img" aria-label="${Y.year}학년도 달마다 수업일수">${strip}</div>
       <div class="key"><span style="--c:var(--petal)">1학기 수업일</span><span style="--c:var(--petal2)">2학기 수업일</span><span style="--c:var(--red)">공휴일</span><span style="--c:var(--sun)">휴업일·단기방학</span><span style="--c:var(--leafwash)">방학</span><span style="--c:#f0f0f5">주말</span>${ev.size ? '흰 점은 학교 행사가 있는 날' : ''}</div></section>
       <section><div class="top"><h3>점검할 것</h3></div>${list.length ? `<ul class="todo">${list.map(x => `<li><button data-act="tab" data-arg="${x.tab}"><b class="l${x.level[0]}">${nm[x.level]}</b><span>${esc(x.text)}</span><em>${TABNAME[x.tab]}</em></button></li>`).join('')}</ul>` : '<p class="empty">고치거나 확인할 것이 없습니다.</p>'}</section>
-      ${C.cols.length ? `<section><div class="top"><h3>학년별 수업일수와 시수</h3></div><div class="scroll"><table class="wide"><thead><tr><th>학년</th><th>1학기<br>일수</th><th>2학기<br>일수</th><th>수업<br>일수</th><th>1학기<br>가능</th><th>2학기<br>가능</th><th>가능<br>시수</th><th>올해<br>최소</th><th>편성<br>시수</th><th>가능-편성</th></tr></thead><tbody>${rows}</tbody></table></div></section>` : ''}`;
+      ${C.cols.length ? `<section><div class="top"><h3>학년별 수업일수와 시수</h3></div><div class="scroll"><table class="wide"><thead><tr><th>학년</th><th class="pc">1학기<br>일수</th><th class="pc">2학기<br>일수</th><th>수업<br>일수</th><th class="pc">1학기<br>가능</th><th class="pc">2학기<br>가능</th><th>가능<br>시수</th><th>올해<br>최소</th><th>편성<br>시수</th><th>가능<br>-편성</th></tr></thead><tbody>${rows}</tbody></table></div></section>` : ''}`;
   },
 
   setup(C) {
@@ -145,30 +159,34 @@ const VIEWS = {
     return `<section>${head('학교 설정', '여기에 넣은 학급에 맞춰 다른 화면의 학년 칸이 생깁니다.')}
       <div class="row" style="margin-bottom:20px"><label class="f"><span>학교 이름</span><input id="sname" data-school value="${esc(school.name)}" maxlength="40" style="width:240px"${dis()}></label>${lead() && self === top ? '<button class="noprint" style="align-self:end" data-act="findSchool">학교 찾아서 바꾸기</button>' : ''}</div>${school.addr ? `<p class="sub" style="margin:-10px 0 20px">${esc(school.addr)}</p>` : ''}
       <h3>학년별 학급 수</h3><p class="sub">한 학년으로만 된 학급 수입니다. 두 학년이 한 반이면 아래 복식학급에 넣고, 그 학년은 비워 두세요. 지금 모두 ${all}학급입니다.</p>
-      <div class="row" style="margin-top:10px">${[1, 2, 3, 4, 5, 6].map(i => `<label class="f"><span>${i}학년</span>${cell('setup', 'counts.' + i, cnt[i], { max: 30, label: i + '학년 학급 수' })}</label>`).join('')}</div></section>
+      <div class="row counts" style="margin-top:10px">${[1, 2, 3, 4, 5, 6].map(i => `<label class="f"><span>${i}학년</span>${cell('setup', 'counts.' + i, cnt[i], { max: 30, label: i + '학년 학급 수' })}</label>`).join('')}</div></section>
       <div class="two">${block('mixed', '복식학급', '요일별 시수는 한 줄로, 시간배당은 학년마다 따로 짭니다.', '복식학급 더하기', (id, o) => `${sel(`mixed.${id}.a`, o.a, opt('', '학년', o.a) + [1, 2, 3, 4, 5, 6].map(i => opt(i, i + '학년', o.a)).join(''))}${sel(`mixed.${id}.b`, o.b, opt('', '학년', o.b) + [1, 2, 3, 4, 5, 6].map(i => opt(i, i + '학년', o.b)).join(''))}${cell('setup', `mixed.${id}.n`, o.n, { max: 9, label: '학급 수' })}학급`)}
       ${block('subjT', '전담', '전담 선생님과 맡은 과목·학년입니다. 배정과 겹침 검사는 2단계에서 이어집니다.', '전담 더하기', (id, o) => `${txt('setup', `subjT.${id}.name`, o.name, '이름', 110)}${sel(`subjT.${id}.subj`, o.subj, opt('', '과목', o.subj) + subj.map(([k, v]) => opt(k, v, o.subj)).join(''))}${grades(`subjT.${id}.grades`, o.grades)}`)}
       ${block('nonT', '비교과', '보건·영양·사서·상담 선생님입니다.', '비교과 더하기', (id, o) => `${sel(`nonT.${id}.kind`, o.kind, ['보건', '영양', '사서', '상담', '기타'].map(k => opt(k, k, o.kind)).join(''))}${txt('setup', `nonT.${id}.name`, o.name, '이름', 140)}`)}
       ${block('rooms', '특별실', '동시에 쓸 수 있는 학급 수를 함께 넣어 주세요.', '특별실 더하기', (id, o) => `${txt('setup', `rooms.${id}.name`, o.name, '특별실 이름')}동시에 ${cell('setup', `rooms.${id}.cap`, o.cap, { max: 20, label: '동시 사용 학급 수' })}학급`)}
       ${block('depts', '업무부서', '부서와 맡은 선생님입니다.', '부서 더하기', (id, o) => `${txt('setup', `depts.${id}.name`, o.name, '부서 이름')}${txt('setup', `depts.${id}.who`, o.who, '맡은 선생님', 140)}`)}
       ${DEMO ? '' : `<section><div class="top"><div><h3>선생님</h3><p class="sub">학교 코드 <b>${esc(code)}</b> 또는 초대 주소로 들어옵니다. 교무·연구 담당은 여러 명이어도 됩니다.</p></div><button class="noprint" data-act="copyLink">초대 주소 복사</button></div><div class="list">${L(members).sort((a, b) => a[1].role > b[1].role ? 1 : -1).map(([id, m]) => `<div><span class="grow">${esc(m.name)}${id === uid ? ' (나)' : ''}</span>${lead() ? `<select id="mem-${esc(id)}" data-member="${esc(id)}" aria-label="${esc(m.name)} 권한">${Object.entries(ROLES).map(([k, v]) => opt(k, v, m.role)).join('')}</select>` : ROLES[m.role]}</div>`).join('')}</div></section>`}</div>
-      ${lead() ? `<section class="noprint"><h3>새 학년도</h3><p class="sub">학교 설정·요일별 시수·시간배당을 가져오고, 올해 편성 시수는 한 학년 올라간 학생의 작년 시수로 옮깁니다. 학사일정과 행사는 새로 넣습니다.</p><p style="margin-top:10px"><button data-act="newYear"${(school.years || {})[Y.year + 1] ? ' disabled' : ''}>${Y.year + 1}학년도 만들기</button></p></section>` : ''}`;
+      ${lead() ? `<section class="noprint"><h3>새 학년도</h3><p class="sub">학교 설정·요일별 시수·시간배당을 가져오고, 올해 편성 시수는 한 학년 올라간 학생의 작년 시수로 옮깁니다. 학사일정과 행사는 새로 넣습니다.</p><p style="margin-top:10px"><button data-act="newYear"${(school.years || {})[Y.year + 1] ? ' disabled' : ''}>${Y.year + 1}학년도 만들기</button></p></section>` : ''}
+      <section class="m noprint"><h3>내 계정</h3><p class="sub">${esc(me.name)} (${ROLES[me.role]})</p><div class="row" style="margin-top:10px">${self === top ? '<button data-act="print">인쇄</button>' : ''}${DEMO ? '' : '<button data-act="logout">로그아웃</button>'}</div><p class="sub" style="margin-top:14px">학사모 ${VERSION}, 만든 사람 음악적체육인</p></section>`;
   },
 
   calendar(C) {
     const dt = Y.calendar.dates || {}, marks = {}, ev = evDay(C); for (const [k, d] of Object.entries(dt)) if (d) marks[d] = E.DATE_NAMES[k];
     const first = C.cols[0] && C.res[C.cols[0].key], offs = Object.entries(Y.calendar.offs || {}).sort((a, b) => a[1].from < b[1].from ? -1 : 1), wk = Object.entries(E.schoolHolidays(Y.year, Y.calendar.hol)).filter(([d]) => E.dow(d) % 6).sort();
     const removed = Object.entries(Y.calendar.hol || {}).filter(([, v]) => v === false);
-    const months = monthsOf(Y.year).map(m => {
-      let n = 0, h = '<span></span>'.repeat(E.dow(m + '-01'));
+    const all = monthsOf(Y.year), today = todayS().slice(0, 7), cur = all.includes(ui.month) ? ui.month : all.includes(today) ? today : all[0];
+    const months = all.map(m => {
+      let n = 0, seen = new Set(), sched = [], h = '<span></span>'.repeat(E.dow(m + '-01'));
       for (let i = 1; i <= 31; i++) { const d = m + '-' + String(i).padStart(2, '0'), x = C.days[d]; if (!x) continue; if (x.kind === 'school') n++; const part = x.kind === 'school' && x.offs.length, note = [marks[d], x.hol, ...x.offs.map(o => o.name + (E.allGrades(o.grades) ? '' : `(${gradeNames(o.grades)})`)), ...C.events.filter(e => d >= e.from && d <= E.evTo(e)).map(e => e.name)].filter(Boolean).join(', ');
+        if (marks[d]) sched.push([d, marks[d], '']); if (x.hol && !seen.has(x.hol)) { seen.add(x.hol); sched.push([d, x.hol, '']); }
+        for (const o of x.offs) if (!seen.has(o.id)) { seen.add(o.id); sched.push([d, o.name, o]); } for (const e of C.events) if (d >= e.from && d <= E.evTo(e) && !seen.has(e.id)) { seen.add(e.id); sched.push([d, e.name, e]); }
         h += `<button id="d${d}" data-act="day" data-arg="${d}" class="${x.kind}${part ? ' part' : ''}${marks[d] ? ' mark' : ''}${ev.has(d) ? ' ev' : ''}" title="${esc(note)}" aria-label="${esc(E.md(d) + ' ' + note)}">${i}</button>`; }
-      return `<div class="month"><h3>${+m.slice(5)}월 <small>수업일 ${n}일</small></h3><div class="g">${E.WD.map(w => `<span>${w}</span>`).join('')}${h}</div></div>`;
+      return `<div class="month" data-m="${m}"><h3>${+m.slice(5)}월 <small>수업일 ${n}일</small></h3><div class="g">${E.WD.map(w => `<span>${w}</span>`).join('')}${h}</div><div class="list m" style="margin-top:18px">${sched.map(([d, t, o]) => `<div><span class="grow"><b>${o ? period(o) : E.md(d) + `(${E.WD[E.dow(d)]})`}</b> ${esc(t)}${o && !E.allGrades(o.grades) ? ` <small>${gradeNames(o.grades)}</small>` : ''}</span></div>`).join('') || '<p class="empty">이달에는 행사나 쉬는 날이 없습니다.</p>'}</div></div>`;
     }).join('');
-    return `<section>${head('학사일정', first ? `수업일수 ${first.daysAll}일 (1학기 ${first.days[1]}일, 2학기 ${first.days[2]}일)${C.cols.some(c => C.res[c.key].daysAll !== first.daysAll) ? ` — ${C.cols[0].label} 기준이고, 학년마다 다릅니다.` : ''}` : '', '<button class="pri" data-act="newOff">쉬는 날 넣기</button>')}
-      <div class="dates">${Object.entries(E.DATE_NAMES).map(([k, t]) => `<label class="f"><span>${t}</span><input type="date" id="dt-${k}" data-date="${k}" value="${esc(dt[k])}" min="${Y.year}-03-01" max="${Y.year + 1}-02-29"${dis()}></label>`).join('')}</div>
+    return `${onlyMobile(`.month:not([data-m="${cur}"])`)}<section>${head('학사일정', first ? `수업일수 ${first.daysAll}일 (1학기 ${first.days[1]}일, 2학기 ${first.days[2]}일)${C.cols.some(c => C.res[c.key].daysAll !== first.daysAll) ? ` — ${C.cols[0].label} 기준이고, 학년마다 다릅니다.` : ''}` : '', '<button class="pri" data-act="newOff">쉬는 날 넣기</button>')}</section>
+      <section class="dt"><div class="dates">${Object.entries(E.DATE_NAMES).map(([k, t]) => `<label class="f"><span>${t}</span><input type="date" id="dt-${k}" data-date="${k}" value="${esc(dt[k])}" min="${Y.year}-03-01" max="${Y.year + 1}-02-29"${dis()}></label>`).join('')}</div>
       <p class="sub" style="margin-top:10px">방학식 날까지 수업일로 셉니다. 겨울방학 전에 한 해를 마치는 학교는 겨울방학식에 종업식 날짜를 넣고 뒤의 두 칸은 비워 두세요.</p></section>
-      <section>${lead() ? '<p class="sub noprint" style="margin-bottom:14px">날짜를 누르면 쉬는 날이나 행사를 넣을 수 있습니다.</p>' : ''}<div class="months">${months}</div>
+      <section class="cal">${lead() ? '<p class="sub noprint" style="margin-bottom:14px">날짜를 누르면 쉬는 날이나 행사를 넣을 수 있습니다.</p>' : ''}${chips('month', all.map(m => [m, +m.slice(5) + '월']), cur, '달 고르기')}<div class="months">${months}</div>
       <div class="key"><span style="--c:var(--petal)">학기 시작·끝</span><span style="--c:var(--wash)">수업일</span><span style="--c:var(--redwash)">공휴일</span><span style="--c:var(--sun)">쉬는 날(밑줄은 일부 학년)</span><span style="--c:var(--leafwash)">방학</span>점은 행사</div></section>
       <div class="two"><section><h3 style="margin-bottom:8px">휴업일·단기방학</h3><div class="list">${offs.map(([id, o]) => `<div><span class="grow"><b>${esc(o.name)}</b> ${period(o)} <small>${gradeNames(o.grades)}</small></span>${lead() ? `<button class="txt noprint" data-act="editOff" data-arg="${id}">고치기</button>` : ''}</div>`).join('') || '<p class="empty">아직 없습니다.</p>'}</div></section>
       <section><h3 style="margin-bottom:8px">평일 공휴일 ${wk.length}일</h3><div class="list">${wk.map(([d, n]) => `<div><span class="grow">${E.md(d)}(${E.WD[E.dow(d)]}) ${esc(n)}</span></div>`).join('')}${removed.map(([d]) => `<div><span class="grow">${E.md(d)}(${E.WD[E.dow(d)]}) 공휴일에서 뺌</span>${lead() ? `<button class="txt noprint" data-act="holBack" data-arg="${d}">다시 넣기</button>` : ''}</div>`).join('')}</div></section></div>`;
@@ -176,31 +194,32 @@ const VIEWS = {
 
   weekly(C) {
     if (!C.units.length) return head('요일별 시수') + noGrades();
-    const one = sem => `<section><div class="top"><h3>${sem}학기</h3>${sem === 2 && lead() ? '<button class="noprint" data-act="copySem">1학기와 똑같이 채우기</button>' : ''}</div><div class="scroll"><table class="wide"><thead><tr><th>학년</th>${[1, 2, 3, 4, 5].map(w => `<th>${E.WD[w]}</th>`).join('')}<th>한 주</th>${[1, 2, 3, 4, 5].map(w => `<th>${E.WD[w]}요일<br>수업일</th>`).join('')}<th>가능 시수</th></tr></thead><tbody>${C.units.map(u => {
+    const one = sem => `<section><div class="top"><h3>${sem}학기</h3>${sem === 2 && lead() ? '<button class="noprint" data-act="copySem">1학기와 똑같이 채우기</button>' : ''}</div><div class="scroll wk"><table class="wide"><thead><tr><th>학년</th>${[1, 2, 3, 4, 5].map(w => `<th>${E.WD[w]}</th>`).join('')}<th>한<br class="m"> 주</th>${[1, 2, 3, 4, 5].map(w => `<th class="pc">${E.WD[w]}요일<br>수업일</th>`).join('')}<th>가능<br>시수</th></tr></thead><tbody>${C.units.map(u => {
       const w = ((Y.weekly[u.key] || {})[sem]) || {}, cs = C.cols.filter(c => c.unit === u.key), r = C.res[cs[0].key], caps = [...new Set(cs.map(c => C.res[c.key].cap[sem]))];
-      return `<tr><td>${u.label}</td>${[1, 2, 3, 4, 5].map(d => `<td>${cell('weekly', `${u.key}.${sem}.${d}`, w[d], { max: 9, label: `${u.label} ${sem}학기 ${E.WD[d]}요일 교시 수` })}</td>`).join('')}<td><b>${[1, 2, 3, 4, 5].reduce((a, d) => a + num(w[d]), 0)}</b></td>${[1, 2, 3, 4, 5].map(d => `<td>${r.byDow[sem][d]}</td>`).join('')}<td><b>${caps.join(' / ')}</b></td></tr>`;
-    }).join('')}</tbody></table></div></section>`;
-    return head('요일별 시수', '요일마다 몇 교시까지 하는지 넣으면 수업일수에 곱해 가능 시수를 셉니다. 단축·연장 수업일과 수업에서 빼는 행사는 이미 반영한 값입니다.') + one(1) + one(2) +
-      `<section><h3 style="margin-bottom:8px">한 해 가능 시수와 최소 시수</h3><div class="scroll"><table class="wide"><thead><tr><th>학년</th><th>가능 시수</th><th>올해 최소</th><th>차이</th><th>단축·연장</th><th>수업에서 뺀 행사</th></tr></thead><tbody>${C.cols.map(c => { const r = C.res[c.key], d = r.capAll - r.yearMin; return `<tr><td>${c.label}</td><td>${r.capAll}</td><td>${r.yearMin}</td><td class="${d < 0 ? 'bad' : 'good'}">${d > 0 ? '+' : ''}${d}</td><td>${r.adj > 0 ? '+' : ''}${r.adj}</td><td>${r.lost ? '-' + r.lost : 0}</td></tr>`; }).join('')}</tbody></table></div></section>`;
+      return `<tr><td>${u.mixed ? `${u.grades.join('·')}학년<br class="m"> 복식` : u.label}</td>${[1, 2, 3, 4, 5].map(d => `<td>${cell('weekly', `${u.key}.${sem}.${d}`, w[d], { max: 9, label: `${u.label} ${sem}학기 ${E.WD[d]}요일 교시 수` })}</td>`).join('')}<td><b>${[1, 2, 3, 4, 5].reduce((a, d) => a + num(w[d]), 0)}</b></td>${[1, 2, 3, 4, 5].map(d => `<td class="pc">${r.byDow[sem][d]}</td>`).join('')}<td><b>${caps.join(' / ')}</b></td></tr>`;
+    }).join('')}</tbody></table></div><details class="m" style="margin-top:10px"><summary>${sem}학기 요일마다 수업일수</summary><table class="wide"><thead><tr><th>학년</th>${[1, 2, 3, 4, 5].map(w => `<th>${E.WD[w]}</th>`).join('')}</tr></thead><tbody>${C.cols.map(c => `<tr><td>${c.label}</td>${[1, 2, 3, 4, 5].map(w => `<td>${C.res[c.key].byDow[sem][w]}</td>`).join('')}</tr>`).join('')}</tbody></table></details></section>`;
+    return hourChips() + head('요일별 시수', '요일마다 몇 교시까지 하는지 넣으면 수업일수에 곱해 가능 시수를 셉니다. 단축·연장 수업일과 수업에서 빼는 행사는 이미 반영한 값입니다.') + one(1) + one(2) +
+      `<section><h3 style="margin-bottom:8px">한 해 가능 시수와 최소 시수</h3><div class="scroll"><table class="wide"><thead><tr><th>학년</th><th>가능 시수</th><th>올해 최소</th><th>차이</th><th>단축<br>·연장</th><th>뺀<br>행사</th></tr></thead><tbody>${C.cols.map(c => { const r = C.res[c.key], d = r.capAll - r.yearMin; return `<tr><td>${c.label}</td><td>${r.capAll}</td><td>${r.yearMin}</td><td class="${d < 0 ? 'bad' : 'good'}">${d > 0 ? '+' : ''}${d}</td><td>${r.adj > 0 ? '+' : ''}${r.adj}</td><td>${r.lost ? '-' + r.lost : 0}</td></tr>`; }).join('')}</tbody></table></div></section>`;
   },
 
   alloc(C) {
     if (!C.cols.length) return head('시간배당') + noGrades();
     const now = Y.alloc.now || {}, prev = Y.alloc.prev || {}, bands = [1, 2, 3].map(b => C.cols.filter(c => Math.ceil(c.grade / 2) === b)).filter(a => a.length);
     const sg = v => (v > 0 ? '+' : '') + (Number.isInteger(v) ? v : v.toFixed(1));
-    return head('시간배당', '올해 편성한 시수를 넣으면 기준과 견준 증감을 셉니다. 2·4·6학년은 작년(1·3·5학년 때) 시수까지 넣으면 학년군 2년 합계로 봅니다.', '<button data-act="fillStd">빈 학년을 기준 시수로 채우기</button>') +
-      `<div class="key" style="margin:0 0 20px"><span style="--c:var(--redwash)">2년 합계가 기준을 벗어남</span><span style="--c:var(--sunwash)">한 해 몫으로 보아 벗어남</span>체육과 예술은 기준보다 줄일 수 없습니다</div><div class="bands">` + bands.map(cs => {
+    const cur = C.cols.some(c => c.key === ui.col) ? ui.col : C.cols[0].key;
+    return hourChips() + onlyMobile(`.al [data-c]:not([data-c="${cur}"]),.al [data-cs]:not([data-cs~="${cur}"])`) + head('시간배당', '올해 편성한 시수를 넣으면 기준과 견준 증감을 셉니다. 2·4·6학년은 작년(1·3·5학년 때) 시수까지 넣으면 학년군 2년 합계로 봅니다.', '<button data-act="fillStd">빈 학년을 기준 시수로 채우기</button>') +
+      `<div class="key" style="margin:0 0 20px"><span style="--c:var(--redwash)">2년 합계가 기준을 벗어남</span><span style="--c:var(--sunwash)">한 해 몫으로 보아 벗어남</span>체육과 예술은 기준보다 줄일 수 없습니다</div>${chips('col', C.cols.map(c => [c.key, c.label]), cur, '학년 고르기')}<div class="bands al">` + bands.map(cs => {
       const band = E.bandOf(cs[0].grade), subs = E.subjectsOf(cs[0].grade);
-      const hd = `<tr><th rowspan="2">교과</th>${cs.map(c => `<th colspan="${c.grade % 2 ? 2 : 3}" style="text-align:center">${c.label}</th>`).join('')}</tr><tr class="h2">${cs.map(c => `<th>편성</th>${c.grade % 2 ? '' : '<th>작년</th>'}<th>증감</th>`).join('')}</tr>`;
+      const hd = `<tr><th rowspan="2">교과</th>${cs.map(c => `<th data-c="${c.key}" colspan="${c.grade % 2 ? 2 : 3}" style="text-align:center">${c.label}</th>`).join('')}</tr><tr class="h2">${cs.map(c => `<th data-c="${c.key}">편성</th>${c.grade % 2 ? '' : `<th data-c="${c.key}">작년</th>`}<th data-c="${c.key}">증감</th>`).join('')}</tr>`;
       const line = s => {
         const gi = band.groups.findIndex(x => x.subs.includes(s)), gr = band.groups[gi], many = gr && gr.subs.length > 1, last = gr && gr.subs[gr.subs.length - 1] === s;
         return `<tr><td>${E.SUBJ[s]}${gr && !many ? ` <small>${gr.std}</small>` : ''}</td>${cs.map(c => {
           const r = C.res[c.key], x = gi >= 0 ? r.groups[gi] : null, cls = x && (x.state === 'low' || x.state === 'high') ? (r.two ? 'bad' : 'warn') : '';
-          return `<td>${cell('alloc', `now.${c.key}.${s}`, (now[c.key] || {})[s], { cls, label: `${c.label} ${E.SUBJ[s]} 편성 시수` })}</td>${c.grade % 2 ? '' : `<td>${cell('alloc', `prev.${c.key}.${s}`, (prev[c.key] || {})[s], { label: `${c.label} ${E.SUBJ[s]} 작년 시수` })}</td>`}<td class="${x && !many ? cls : ''}">${x && !many && x.mine ? `${sg(x.diff)}<br><small>${sg(Math.round(x.pct * 10) / 10)}%</small>` : ''}</td>`;
-        }).join('')}</tr>` + (many && last ? `<tr><td>${gr.name} 합 <small>${gr.std}</small></td>${cs.map(c => { const r = C.res[c.key], x = r.groups[gi], cls = x.state === 'low' || x.state === 'high' ? (r.two ? 'bad' : 'warn') : ''; return `<td>${x.mine}</td>${c.grade % 2 ? '' : `<td>${x.before}</td>`}<td class="${cls}">${x.mine ? `${sg(x.diff)}<br><small>${sg(Math.round(x.pct * 10) / 10)}%</small>` : ''}</td>`; }).join('')}</tr>` : '');
+          return `<td data-c="${c.key}">${cell('alloc', `now.${c.key}.${s}`, (now[c.key] || {})[s], { cls, label: `${c.label} ${E.SUBJ[s]} 편성 시수` })}</td>${c.grade % 2 ? '' : `<td data-c="${c.key}">${cell('alloc', `prev.${c.key}.${s}`, (prev[c.key] || {})[s], { label: `${c.label} ${E.SUBJ[s]} 작년 시수` })}</td>`}<td data-c="${c.key}" class="${x && !many ? cls : ''}">${x && !many && x.mine ? `${sg(x.diff)}<br><small>${sg(Math.round(x.pct * 10) / 10)}%</small>` : ''}</td>`;
+        }).join('')}</tr>` + (many && last ? `<tr><td>${gr.name} 합 <small>${gr.std}</small></td>${cs.map(c => { const r = C.res[c.key], x = r.groups[gi], cls = x.state === 'low' || x.state === 'high' ? (r.two ? 'bad' : 'warn') : ''; return `<td data-c="${c.key}">${x.mine}</td>${c.grade % 2 ? '' : `<td data-c="${c.key}">${x.before}</td>`}<td data-c="${c.key}" class="${cls}">${x.mine ? `${sg(x.diff)}<br><small>${sg(Math.round(x.pct * 10) / 10)}%</small>` : ''}</td>`; }).join('')}</tr>` : '');
       };
-      const foot = (t, f, cls) => `<tr class="${cls || ''}"><td>${t}</td>${cs.map(c => f(c, C.res[c.key])).join('')}</tr>`, pad = (c, a, b, k) => `<td>${a}</td>${c.grade % 2 ? '' : `<td>${b}</td>`}<td class="${k || ''}">`;
-      return `<section><div class="top"><h3>${band.grades.join('·')}학년 <small>학년군 최소 ${band.min}시간</small></h3></div><div class="scroll"><table><thead>${hd}</thead><tbody>${subs.map(line).join('')}
+      const foot = (t, f, cls) => `<tr class="${cls || ''}"><td>${t}</td>${cs.map(c => f(c, C.res[c.key])).join('')}</tr>`, pad = (c, a, b, k) => `<td data-c="${c.key}">${a}</td>${c.grade % 2 ? '' : `<td data-c="${c.key}">${b}</td>`}<td data-c="${c.key}" class="${k || ''}">`;
+      return `<section data-cs="${cs.map(c => c.key).join(' ')}"><div class="top"><h3>${band.grades.join('·')}학년 <small>학년군 최소 ${band.min}시간</small></h3></div><div class="scroll"><table><thead>${hd}</thead><tbody>${subs.map(line).join('')}
         ${foot('총 시수', (c, r) => pad(c, r.total, r.prevTotal, r.minOk || !r.total ? '' : r.two ? 'bad' : 'warn') + (r.total ? sg(r.haveAll - r.min) : '') + '</td>', 'sum')}
         ${foot('가능 시수', (c, r) => pad(c, r.capAll, '', r.total && r.left < 0 ? 'bad' : '') + (r.total ? (r.left < 0 ? `${-r.left} 넘침` : r.left ? `${r.left} 남음` : '딱 맞음') : '') + '</td>')}
         ${Object.entries(E.CC).map(([k, t]) => foot('<small>창체 중</small> ' + t, c => pad(c, cell('alloc', `now.${c.key}.${k}`, (now[c.key] || {})[k], { label: `${c.label} ${t} 시수`, cls: C.res[c.key].ccOk ? '' : 'warn' }), '') + '</td>')).join('')}</tbody></table></div></section>`;
@@ -211,7 +230,7 @@ const VIEWS = {
     const what = e => (e.type === 'periods' ? `${e.periods}교시까지 (단축·연장)` : `${e.p1}${e.p2 > e.p1 ? '~' + e.p2 : ''}교시, ${e.subj === 'none' ? '수업 시수에서 빼기' : E.CC[e.subj] || E.SUBJ[e.subj]}`);
     const sum = C.cols.filter(c => Object.keys(C.res[c.key].ev).length);
     return `<section>${head('학교 행사', '행사를 넣으면 해당 학년의 시수에 바로 반영됩니다. 여러 날 행사는 수업일만 셉니다.', '<button class="pri" data-act="newEvent">행사 넣기</button>')}
-      <div class="list">${C.events.map(e => `<div><span class="grow"><b>${esc(e.name)}</b> ${period(e)} <small>${gradeNames(e.grades)}</small></span><span>${esc(what(e))}</span>${lead() ? `<button class="txt noprint" data-act="editEvent" data-arg="${e.id}">고치기</button>` : ''}</div>`).join('') || '<p class="empty">아직 행사가 없습니다. 학사일정 달력에서 날짜를 눌러 넣을 수도 있습니다.</p>'}</div></section>
+      <div class="list evs">${C.events.map(e => `<div><span class="grow"><b>${esc(e.name)}</b> ${period(e)} <small>${gradeNames(e.grades)}</small></span><span>${esc(what(e))}</span>${lead() ? `<button class="txt noprint" data-act="editEvent" data-arg="${e.id}">고치기</button>` : ''}</div>`).join('') || '<p class="empty">아직 행사가 없습니다. 학사일정 달력에서 날짜를 눌러 넣을 수도 있습니다.</p>'}</div></section>
       ${sum.length ? `<section><h3 style="margin-bottom:8px">행사로 잡힌 과목 시수</h3><div class="scroll"><table><thead><tr><th>학년</th><th style="text-align:left">과목별 시수</th></tr></thead><tbody>${sum.map(c => `<tr><td>${c.label}</td><td style="text-align:left;white-space:normal">${Object.entries(C.res[c.key].ev).map(([s, n]) => `${E.SUBJ[s]} ${n}`).join(', ')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
   }
 };
@@ -240,7 +259,9 @@ function dayDlg(d) {
 /* ---------- 단추 ---------- */
 const NEWROW = { mixed: { a: '', b: '', n: 1 }, subjT: { name: '', subj: '', grades: {} }, nonT: { kind: '보건', name: '' }, rooms: { name: '', cap: 1 }, depts: { name: '', who: '' } };
 const ACT = {
-  tab(k) { ui.tab = k; render(); scrollTo(0, 0); if (!DEMO || location.protocol.startsWith('http')) try { history.replaceState(null, '', '#' + k); } catch (e) {} },
+  tab(k) { ui.tab = k; if (HOURS.includes(k)) ui.hours = k; render(); scrollTo(0, 0); if (!DEMO || location.protocol.startsWith('http')) try { history.replaceState(null, '', '#' + k); } catch (e) {} },
+  month(m) { ui.month = m; render(); },
+  col(k) { ui.col = k; render(); },
   undo() { const u = undo.pop(); if (u) { change(u[0], u[1], true); toast('되돌렸습니다.'); } },
   print() { window.print(); },
   addRow(k) { const id = newId(); change('setup', { [`${k}.${id}`]: clone(NEWROW[k]) }); },
